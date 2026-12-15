@@ -2,6 +2,17 @@
 
 All notable changes to the ULink CLI will be documented in this file.
 
+## [1.4.10] - 2026-12-15
+
+### Fixed
+- **Saving the config keeps the MCP server's session.** Logging in with an
+  API key no longer removes the Ulinkly MCP server's sign-in from
+  `~/.ulink/config.json`. A normal `ulink login` still replaces it, so both
+  tools share the newer session.
+- **Config writes are atomic.** The file is written to a temporary file with
+  owner-only permissions and then renamed, so another process never reads a
+  half-written config.
+
 ## [1.4.9] - 2026-12-15
 
 ### Fixed
