@@ -95,9 +95,11 @@ class ConfigManager {
     }
   }
 
+  static int _tmpCounter = 0;
+
   static Future<void> _writeAtomically(String targetPath, String content) async {
     final tmp = File(
-      '$targetPath.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      '$targetPath.$pid.${DateTime.now().microsecondsSinceEpoch}.${_tmpCounter++}.tmp',
     );
     try {
       // Create the temp file empty and restrict it to the owner (600) before
@@ -105,16 +107,11 @@ class ConfigManager {
       tmp.createSync(exclusive: true);
       _restrictPermissions(tmp.path);
       await tmp.writeAsString(content, flush: true);
-      try {
-        await tmp.rename(targetPath);
-      } on FileSystemException {
-        if (!Platform.isWindows) rethrow;
-        // Fallback for Windows if replacing an existing file is refused:
-        // remove the target and retry.
-        final target = File(targetPath);
-        if (target.existsSync()) target.deleteSync();
-        await tmp.rename(targetPath);
-      }
+      // File.rename replaces an existing target on every platform (on Windows
+      // it uses MoveFileEx with MOVEFILE_REPLACE_EXISTING). There is no
+      // delete-then-rename fallback: it could lose the config if the retry
+      // also failed.
+      await tmp.rename(targetPath);
     } catch (e) {
       try {
         if (tmp.existsSync()) tmp.deleteSync();
