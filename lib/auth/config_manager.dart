@@ -5,7 +5,12 @@ import '../models/auth_config.dart';
 
 /// Manages CLI configuration file
 class ConfigManager {
+  /// Test hook: when set, used instead of `$HOME/.ulink`.
+  static String? configDirOverride;
+
   static String get configDir {
+    final override = configDirOverride;
+    if (override != null) return override;
     final home = Platform.environment['HOME'] ??
         Platform.environment['USERPROFILE'] ??
         '.';
@@ -32,7 +37,25 @@ class ConfigManager {
     }
   }
 
-  /// Save configuration to file
+  /// Top-level keys of config.json that [CliConfig] owns. Any other key in
+  /// the file belongs to another tool (for example the MCP server's
+  /// `auth_encrypted` session) and is kept on save.
+  static const _cliOwnedKeys = {
+    'auth',
+    'projects',
+    'supabaseUrl',
+    'supabaseAnonKey',
+  };
+
+  /// Key the MCP server uses for its own encrypted session. The MCP prefers it
+  /// over `auth` on load, so it is dropped when the CLI saves a JWT session.
+  static const mcpEncryptedAuthKey = 'auth_encrypted';
+
+  /// Save configuration to file.
+  ///
+  /// Keeps top-level keys the CLI does not model, and writes atomically
+  /// (temp file in the same directory, then rename) so a concurrent reader
+  /// never sees a partial file.
   static Future<void> saveConfig(CliConfig config) async {
     try {
       // Ensure directory exists
@@ -41,21 +64,69 @@ class ConfigManager {
         dir.createSync(recursive: true);
       }
 
-      // Write config file
-      final file = File(configPath);
-      final json = jsonEncode(config.toJson());
-      await file.writeAsString(json);
-
-      // Set restrictive permissions (600) - owner read/write only
-      if (Platform.isLinux || Platform.isMacOS) {
-        try {
-          Process.runSync('chmod', ['600', configPath]);
-        } catch (e) {
-          // If chmod fails, continue - file permissions may not be critical
-        }
+      final merged = <String, dynamic>{};
+      final existing = _readExistingJson();
+      if (existing != null) {
+        existing.forEach((key, value) {
+          if (!_cliOwnedKeys.contains(key)) merged[key] = value;
+        });
       }
+      if (config.auth?.type == AuthType.jwt) {
+        merged.remove(mcpEncryptedAuthKey);
+      }
+      merged.addAll(config.toJson());
+
+      await _writeAtomically(configPath, jsonEncode(merged));
     } catch (e) {
       throw Exception('Failed to save config: $e');
+    }
+  }
+
+  /// Returns the current config file as a JSON object, or null if it is
+  /// missing, unreadable or not a JSON object.
+  static Map<String, dynamic>? _readExistingJson() {
+    try {
+      final file = File(configPath);
+      if (!file.existsSync()) return null;
+      final decoded = jsonDecode(file.readAsStringSync());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static int _tmpCounter = 0;
+
+  static Future<void> _writeAtomically(String targetPath, String content) async {
+    final tmp = File(
+      '$targetPath.$pid.${DateTime.now().microsecondsSinceEpoch}.${_tmpCounter++}.tmp',
+    );
+    try {
+      // Create the temp file empty and restrict it to the owner (600) before
+      // it holds any tokens.
+      tmp.createSync(exclusive: true);
+      _restrictPermissions(tmp.path);
+      await tmp.writeAsString(content, flush: true);
+      // File.rename replaces an existing target on every platform (on Windows
+      // it uses MoveFileEx with MOVEFILE_REPLACE_EXISTING). There is no
+      // delete-then-rename fallback: it could lose the config if the retry
+      // also failed.
+      await tmp.rename(targetPath);
+    } catch (e) {
+      try {
+        if (tmp.existsSync()) tmp.deleteSync();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  static void _restrictPermissions(String filePath) {
+    if (Platform.isLinux || Platform.isMacOS) {
+      try {
+        Process.runSync('chmod', ['600', filePath]);
+      } catch (e) {
+        // If chmod fails, continue - file permissions may not be critical
+      }
     }
   }
 
