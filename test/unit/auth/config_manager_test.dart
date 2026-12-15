@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:test/test.dart';
 import 'package:ulink_cli/auth/config_manager.dart';
@@ -112,6 +113,145 @@ void main() {
         expect(ConfigManager.saveConfig, isA<Function>());
         expect(ConfigManager.loadConfig, isA<Function>());
       });
+    });
+  });
+
+  group('saveConfig file handling', () {
+    late Directory tmpDir;
+
+    setUp(() {
+      tmpDir = Directory.systemTemp.createTempSync('ulink_cfg_test_');
+      ConfigManager.configDirOverride = '${tmpDir.path}/.ulink';
+    });
+
+    tearDown(() {
+      ConfigManager.configDirOverride = null;
+      if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+    });
+
+    void writeExisting(Object json) {
+      Directory(ConfigManager.configDir).createSync(recursive: true);
+      File(ConfigManager.configPath).writeAsStringSync(jsonEncode(json));
+    }
+
+    Map<String, dynamic> readSaved() =>
+        jsonDecode(File(ConfigManager.configPath).readAsStringSync())
+            as Map<String, dynamic>;
+
+    final existingWithMcp = {
+      'auth': {'type': 'jwt', 'token': 'old-token'},
+      'projects': [],
+      'auth_encrypted': 'mcp-session-blob',
+      'someOtherTool': {'x': 1},
+    };
+
+    test('apiKey save keeps auth_encrypted and unknown keys', () async {
+      writeExisting(existingWithMcp);
+
+      await ConfigManager.saveConfig(CliConfig(
+        auth: AuthConfig(type: AuthType.apiKey, apiKey: 'key-1'),
+      ));
+
+      final saved = readSaved();
+      expect(saved['auth_encrypted'], 'mcp-session-blob');
+      expect(saved['someOtherTool'], {'x': 1});
+      expect(saved['auth'], {'type': 'apiKey', 'apiKey': 'key-1'});
+    });
+
+    test('jwt save drops auth_encrypted but keeps unknown keys', () async {
+      writeExisting(existingWithMcp);
+
+      await ConfigManager.saveConfig(CliConfig(
+        auth: AuthConfig(type: AuthType.jwt, token: 'new-token'),
+      ));
+
+      final saved = readSaved();
+      expect(saved.containsKey('auth_encrypted'), isFalse);
+      expect(saved['someOtherTool'], {'x': 1});
+      expect(saved['auth']['token'], 'new-token');
+    });
+
+    test('clearing auth and supabase fields removes them from the file',
+        () async {
+      writeExisting({
+        ...existingWithMcp,
+        'supabaseUrl': 'https://old.example',
+        'supabaseAnonKey': 'old-anon',
+      });
+
+      await ConfigManager.saveConfig(CliConfig());
+
+      final saved = readSaved();
+      expect(saved.containsKey('auth'), isFalse);
+      expect(saved.containsKey('supabaseUrl'), isFalse);
+      expect(saved.containsKey('supabaseAnonKey'), isFalse);
+      expect(saved['projects'], isEmpty);
+      expect(saved['auth_encrypted'], 'mcp-session-blob');
+      expect(ConfigManager.loadConfig()!.auth, isNull);
+    });
+
+    test('corrupt existing file is replaced', () async {
+      Directory(ConfigManager.configDir).createSync(recursive: true);
+      File(ConfigManager.configPath).writeAsStringSync('{"auth": {trunc');
+
+      await ConfigManager.saveConfig(CliConfig(
+        auth: AuthConfig(type: AuthType.apiKey, apiKey: 'key-2'),
+      ));
+
+      expect(readSaved()['auth'], {'type': 'apiKey', 'apiKey': 'key-2'});
+    });
+
+    test('non-object existing file is replaced', () async {
+      writeExisting(['not', 'an', 'object']);
+
+      await ConfigManager.saveConfig(CliConfig());
+
+      expect(readSaved()['projects'], isEmpty);
+    });
+
+    test('creates the config directory when missing', () async {
+      expect(Directory(ConfigManager.configDir).existsSync(), isFalse);
+
+      await ConfigManager.saveConfig(CliConfig());
+
+      expect(File(ConfigManager.configPath).existsSync(), isTrue);
+    });
+
+    test('file mode is 600', () async {
+      writeExisting(existingWithMcp);
+      Process.runSync('chmod', ['644', ConfigManager.configPath]);
+
+      await ConfigManager.saveConfig(CliConfig(
+        auth: AuthConfig(type: AuthType.apiKey, apiKey: 'key-3'),
+      ));
+
+      final mode = File(ConfigManager.configPath).statSync().mode & 0x1ff;
+      expect(mode.toRadixString(8), '600');
+    }, skip: Platform.isWindows ? 'POSIX permissions only' : false);
+
+    test('leaves no temp file behind', () async {
+      writeExisting(existingWithMcp);
+
+      await ConfigManager.saveConfig(CliConfig());
+      await ConfigManager.saveConfig(CliConfig(
+        auth: AuthConfig(type: AuthType.jwt, token: 't'),
+      ));
+
+      final names = Directory(ConfigManager.configDir)
+          .listSync()
+          .map((e) => e.uri.pathSegments.last)
+          .toList();
+      expect(names, ['config.json']);
+    });
+
+    test('updateAuth keeps auth_encrypted for apiKey', () async {
+      writeExisting(existingWithMcp);
+
+      await ConfigManager.updateAuth(
+        AuthConfig(type: AuthType.apiKey, apiKey: 'key-4'),
+      );
+
+      expect(readSaved()['auth_encrypted'], 'mcp-session-blob');
     });
   });
 
