@@ -7,23 +7,43 @@ import '../auth/auth_service.dart';
 import '../models/auth_config.dart';
 import '../config/constants.dart';
 
+/// Thrown when a key-only session calls a route that accepts only a signed-in
+/// user's JWT. The API accepts a project API key on /sdk/* and on the
+/// cli-verification upload only; everything else returns a bare 401.
+class SignInRequiredException implements Exception {
+  /// What the command was trying to do, e.g. "Listing projects".
+  final String action;
+
+  SignInRequiredException(this.action);
+
+  String get message => '$action requires a signed-in user. Please run '
+      '"ulink login". An API key (from "ulink login --api-key" or --api-key) '
+      'only works for SDK routes and verification upload.';
+
+  @override
+  String toString() => 'Exception: $message';
+}
+
 /// Client for interacting with ULink API
 class ULinkApiClient {
   final String baseUrl;
   final String? _explicitApiKey;
   final String? _explicitJwtToken;
+  final CliConfig? Function() _loadConfig;
 
   ULinkApiClient({
     required this.baseUrl,
     String? apiKey,
     String? jwtToken,
+    CliConfig? Function()? configLoader,
   })  : _explicitApiKey = apiKey,
-        _explicitJwtToken = jwtToken;
+        _explicitJwtToken = jwtToken,
+        _loadConfig = configLoader ?? ConfigManager.loadConfig;
 
   /// Get API key from explicit param or config
   String? get apiKey {
     if (_explicitApiKey != null) return _explicitApiKey;
-    final config = ConfigManager.loadConfig();
+    final config = _loadConfig();
     if (config?.auth?.type == AuthType.apiKey) {
       return config!.auth!.apiKey;
     }
@@ -39,7 +59,7 @@ class ULinkApiClient {
     }
 
     // Load from config with async refresh support
-    final config = ConfigManager.loadConfig();
+    final config = _loadConfig();
     if (config?.auth?.type == AuthType.jwt) {
       final supabaseUrl = config!.supabaseUrl;
       final supabaseAnonKey = config.supabaseAnonKey;
@@ -60,13 +80,21 @@ class ULinkApiClient {
     return null;
   }
 
-  /// Build auth headers, throwing if no auth is available
-  Future<Map<String, String>> _authHeaders() async {
+  /// Build auth headers, throwing if no auth is available.
+  ///
+  /// A signed-in user's JWT is always preferred. The API key is the fallback
+  /// only for routes that accept one; for a JWT-only route ([jwtOnlyAction]
+  /// set) a key-only session throws [SignInRequiredException] instead of
+  /// sending a key the API rejects with a bare 401.
+  Future<Map<String, String>> _authHeaders({String? jwtOnlyAction}) async {
     final headers = <String, String>{'Content-Type': 'application/json'};
     final token = await _getValidToken();
     if (token != null) {
       headers['Authorization'] = 'Bearer $token';
     } else if (apiKey != null) {
+      if (jwtOnlyAction != null) {
+        throw SignInRequiredException(jwtOnlyAction);
+      }
       headers['x-app-key'] = apiKey!;
     } else {
       throw Exception(
@@ -81,7 +109,7 @@ class ULinkApiClient {
   Future<Map<String, String>?> _refreshAndBuildHeaders() async {
     if (_explicitJwtToken != null || _explicitApiKey != null) return null;
 
-    final config = ConfigManager.loadConfig();
+    final config = _loadConfig();
     if (config?.auth?.type != AuthType.jwt) return null;
 
     final auth = config!.auth!;
@@ -157,7 +185,7 @@ class ULinkApiClient {
   Future<List<Map<String, dynamic>>> listApiKeys(String projectId) async {
     final url = Uri.parse(
         '$baseUrl/api-keys?projectId=${Uri.encodeQueryComponent(projectId)}');
-    final headers = await _authHeaders();
+    final headers = await _authHeaders(jwtOnlyAction: 'Listing API keys');
     final response = await _getWithRetry(url, headers);
     _ensureApiKeyOk(response, 'list API keys');
     final json = jsonDecode(response.body);
@@ -172,7 +200,7 @@ class ULinkApiClient {
       String projectId, String name) async {
     final url = Uri.parse(
         '$baseUrl/api-keys?projectId=${Uri.encodeQueryComponent(projectId)}');
-    final headers = await _authHeaders();
+    final headers = await _authHeaders(jwtOnlyAction: 'Creating an API key');
     final response =
         await _postWithRetry(url, headers, jsonEncode({'name': name}));
     _ensureApiKeyOk(response, 'create API key');
@@ -189,7 +217,7 @@ class ULinkApiClient {
   Future<void> revokeApiKey(String keyId, String projectId) async {
     final url = Uri.parse('$baseUrl/api-keys/${Uri.encodeComponent(keyId)}'
         '?projectId=${Uri.encodeQueryComponent(projectId)}');
-    final headers = await _authHeaders();
+    final headers = await _authHeaders(jwtOnlyAction: 'Revoking an API key');
     final response = await _deleteWithRetry(url, headers);
     _ensureApiKeyOk(response, 'revoke API key');
   }
@@ -249,7 +277,8 @@ class ULinkApiClient {
   /// Get project configuration
   Future<ProjectConfig> getProjectConfig(String projectId) async {
     final url = Uri.parse('$baseUrl/projects/$projectId');
-    final headers = await _authHeaders();
+    final headers =
+        await _authHeaders(jwtOnlyAction: 'Fetching project configuration');
 
     final response = await _getWithRetry(url, headers);
 
@@ -300,7 +329,7 @@ class ULinkApiClient {
   /// Get a project by its slug
   Future<ProjectListItem> getProjectBySlug(String slug) async {
     final url = Uri.parse('$baseUrl/projects/by-slug/$slug');
-    final headers = await _authHeaders();
+    final headers = await _authHeaders(jwtOnlyAction: 'Fetching the project');
 
     final response = await _getWithRetry(url, headers);
 
@@ -329,7 +358,7 @@ class ULinkApiClient {
   /// Get all projects for the authenticated user
   Future<List<ProjectListItem>> getProjects() async {
     final url = Uri.parse('$baseUrl/projects');
-    final headers = await _authHeaders();
+    final headers = await _authHeaders(jwtOnlyAction: 'Listing projects');
 
     final response = await _getWithRetry(url, headers);
 
@@ -376,7 +405,9 @@ class ULinkApiClient {
 
     Map<String, String> headers;
     try {
-      headers = await _authHeaders();
+      headers = await _authHeaders(jwtOnlyAction: 'Fetching project domains');
+    } on SignInRequiredException {
+      rethrow;
     } catch (_) {
       // For domains, return empty list instead of throwing
       return [];
