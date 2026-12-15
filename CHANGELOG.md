@@ -2,6 +2,14 @@
 
 All notable changes to the ULink CLI will be documented in this file.
 
+## [1.4.9] - 2026-12-15
+
+### Fixed
+- **Clear message when a command needs sign-in.** With only an API key
+  configured (`ulink login --api-key`), commands that need a signed-in user
+  (projects, domains, API keys) now say to run `ulink login` instead of
+  failing with a bare 401. Sessions signed in with `ulink login` are unchanged.
+
 ## [1.4.8] - 2026-11-07
 
 ### Fixed
