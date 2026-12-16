@@ -76,10 +76,26 @@ class ConfigManager {
       }
       merged.addAll(config.toJson());
 
-      await _writeAtomically(configPath, jsonEncode(merged));
+      await _writeAtomically(_resolveLinks(configPath), jsonEncode(merged));
     } catch (e) {
       throw Exception('Failed to save config: $e');
     }
+  }
+
+  /// Follows [filePath] through any symlinks to the file they point at, so a
+  /// rename replaces that file and keeps the link (for example a config.json
+  /// linked from a dotfiles repo). The target does not need to exist.
+  static String _resolveLinks(String filePath) {
+    var current = filePath;
+    // Bound the walk so a link loop cannot hang the CLI.
+    for (var hops = 0; hops < 40; hops++) {
+      if (!FileSystemEntity.isLinkSync(current)) return current;
+      final target = Link(current).targetSync();
+      current = path.normalize(path.isAbsolute(target)
+          ? target
+          : path.join(path.dirname(current), target));
+    }
+    throw FileSystemException('Too many levels of symbolic links', filePath);
   }
 
   /// Returns the current config file as a JSON object, or null if it is

@@ -260,6 +260,45 @@ void main() {
         .toList()
       ..sort();
 
+    group('symlinked config.json', () {
+      late String targetPath;
+
+      setUp(() {
+        Directory(ConfigManager.configDir).createSync(recursive: true);
+        final dotfiles = Directory('${tmpDir.path}/dotfiles')..createSync();
+        targetPath = '${dotfiles.path}/ulink-config.json';
+        File(targetPath).writeAsStringSync(jsonEncode(existingWithMcp));
+        Link(ConfigManager.configPath).createSync(targetPath);
+      });
+
+      test('save keeps the link and writes the target', () async {
+        await ConfigManager.saveConfig(CliConfig(
+          auth: AuthConfig(type: AuthType.apiKey, apiKey: 'key-5'),
+        ));
+
+        expect(FileSystemEntity.isLinkSync(ConfigManager.configPath), isTrue);
+        expect(Link(ConfigManager.configPath).targetSync(), targetPath);
+        final saved = jsonDecode(File(targetPath).readAsStringSync()) as Map;
+        expect(saved['auth'], {'type': 'apiKey', 'apiKey': 'key-5'});
+        expect(saved['auth_encrypted'], 'mcp-session-blob');
+        expect(configDirNames(), ['config.json']);
+        expect(Directory('${tmpDir.path}/dotfiles').listSync(), hasLength(1));
+      });
+
+      test('save through a relative link', () async {
+        Link(ConfigManager.configPath)
+            .updateSync('../dotfiles/ulink-config.json');
+
+        await ConfigManager.saveConfig(CliConfig());
+
+        expect(FileSystemEntity.isLinkSync(ConfigManager.configPath), isTrue);
+        final saved = jsonDecode(File(targetPath).readAsStringSync()) as Map;
+        expect(saved['projects'], isEmpty);
+      });
+    },
+        skip:
+            Platform.isWindows ? 'symlinks need privileges on Windows' : false);
+
     test('failed save leaves the original and no temp file', () async {
       // A directory at config.json makes the final rename fail after the
       // temp file was written.
