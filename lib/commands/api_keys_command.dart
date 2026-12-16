@@ -22,7 +22,7 @@ class ApiKeysOptions {
   /// Key name (create only).
   final String? name;
 
-  /// Create a key limited to the client SDK (create only). When false no
+  /// Mark the new key for client SDK use only (create only). When false no
   /// scopes are sent and the API creates a full key.
   final bool sdkOnly;
 

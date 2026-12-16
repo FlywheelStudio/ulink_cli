@@ -146,7 +146,7 @@ ulink api-keys list
 # Create a key — the full value is printed once and cannot be retrieved again
 ulink api-keys create --name "Production"
 
-# Create a key limited to the client SDK, for a key you ship inside an app
+# Create a key marked for client SDK use only, for a key you ship inside an app
 ulink api-keys create --name "iOS app" --sdk-only
 
 # Revoke a key by id

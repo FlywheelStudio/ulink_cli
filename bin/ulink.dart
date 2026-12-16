@@ -114,7 +114,7 @@ void main(List<String> args) async {
           'create',
           ArgParser()
             ..addOption('name', abbr: 'n', help: 'Name for the new key')
-            ..addFlag('sdk-only', negatable: false, help: 'Limit the key to the client SDK (for keys shipped in apps)')
+            ..addFlag('sdk-only', negatable: false, help: 'Mark the key for client SDK use only (for keys shipped in apps)')
             ..addOption('project-id', help: 'Project id (defaults to the saved directory project)')
             ..addOption('path', abbr: 'p', defaultsTo: '.', help: 'Project directory')
             ..addOption('api-key', help: 'API key override (not usually needed)')
