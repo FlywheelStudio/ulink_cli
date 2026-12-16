@@ -308,6 +308,32 @@ void main() {
         skip:
             Platform.isWindows ? 'symlinks need privileges on Windows' : false);
 
+    test('relative link inside a symlinked config dir writes the real file',
+        () async {
+      // ~/.ulink -> dotfiles/ulink, and config.json -> ../shared/config.json.
+      // The OS resolves `..` from dotfiles/ulink, not from the home dir.
+      final home = tmpDir.path;
+      Directory('$home/dotfiles/ulink').createSync(recursive: true);
+      Directory('$home/dotfiles/shared').createSync(recursive: true);
+      Directory('$home/shared').createSync(); // decoy for a lexical resolve
+      final realPath = '$home/dotfiles/shared/config.json';
+      File(realPath).writeAsStringSync(jsonEncode({'auth_encrypted': 'x'}));
+      Link('$home/.ulink').createSync('$home/dotfiles/ulink');
+      Link('$home/dotfiles/ulink/config.json')
+          .createSync('../shared/config.json');
+
+      await ConfigManager.saveConfig(
+          CliConfig(supabaseUrl: 'https://new.example'));
+
+      final saved = jsonDecode(File(realPath).readAsStringSync()) as Map;
+      expect(saved['supabaseUrl'], 'https://new.example');
+      expect(saved['auth_encrypted'], 'x');
+      expect(File('$home/shared/config.json').existsSync(), isFalse);
+      expect(ConfigManager.loadConfig()!.supabaseUrl, 'https://new.example');
+      expect(
+          FileSystemEntity.isLinkSync('$home/dotfiles/ulink/config.json'), isTrue);
+    }, skip: Platform.isWindows ? 'symlinks need privileges on Windows' : false);
+
     test('failed save leaves the original and no temp file', () async {
       // A directory at config.json makes the final rename fail after the
       // temp file was written.

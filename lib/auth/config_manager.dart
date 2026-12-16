@@ -91,9 +91,17 @@ class ConfigManager {
     for (var hops = 0; hops < 40; hops++) {
       if (!FileSystemEntity.isLinkSync(current)) return current;
       final target = Link(current).targetSync();
-      current = path.normalize(path.isAbsolute(target)
-          ? target
-          : path.join(path.dirname(current), target));
+      if (path.isAbsolute(target)) {
+        current = target;
+      } else {
+        // Resolve `..` against the link's real directory, as the OS does. A
+        // lexical normalize is wrong when the directory itself is reached
+        // through a symlink (for example ~/.ulink -> ~/dotfiles/ulink).
+        final dir = Directory(path.dirname(current));
+        final realDir =
+            dir.existsSync() ? dir.resolveSymbolicLinksSync() : dir.path;
+        current = path.join(realDir, target);
+      }
     }
     throw FileSystemException('Too many levels of symbolic links', filePath);
   }
