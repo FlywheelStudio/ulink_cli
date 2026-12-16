@@ -164,10 +164,12 @@ class ConfigManager {
   ///
   /// Removes the keys the CLI owns ([_cliOwnedKeys]) and keeps the rest, so
   /// another tool's data in the shared file survives. When the CLI was signed
-  /// in with a JWT that the MCP server shares, removing `auth` signs the MCP
-  /// out too; any `auth_encrypted` is then dropped as well, because the MCP
-  /// ignores it while that JWT exists and it would otherwise come back as a
-  /// stale session. After an API-key login the MCP's own `auth_encrypted`
+  /// in with a JWT that the MCP server shares, removing `auth` removes that
+  /// session from disk, so MCP processes started afterwards are signed out (a
+  /// running one keeps its tokens in memory and may write them back on its
+  /// next refresh). Any `auth_encrypted` is then dropped as well, because the
+  /// MCP ignores it while that JWT exists and it would otherwise come back as
+  /// a stale session. After an API-key login the MCP's own `auth_encrypted`
   /// session is kept. The file is deleted when nothing else is left in it.
   ///
   /// Throws when the file cannot be rewritten or deleted, so logout does not
