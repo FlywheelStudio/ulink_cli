@@ -446,6 +446,34 @@ void main() {
       expect(File(ConfigManager.configPath).existsSync(), isFalse);
     });
 
+    test('throws when the file cannot be rewritten, auth stays visible',
+        () async {
+      writeExisting({
+        'auth': {'type': 'jwt', 'token': 't', 'refreshToken': 'r'},
+        'someOtherTool': {'x': 1},
+      });
+      Process.runSync('chmod', ['500', ConfigManager.configDir]);
+      addTearDown(
+          () => Process.runSync('chmod', ['700', ConfigManager.configDir]));
+
+      await expectLater(ConfigManager.clearConfig(), throwsA(anything));
+
+      expect(readSaved()['auth']['token'], 't');
+    }, skip: Platform.isWindows ? 'POSIX permissions only' : false);
+
+    test('throws when the file cannot be deleted', () async {
+      writeExisting({
+        'auth': {'type': 'jwt', 'token': 't'},
+      });
+      Process.runSync('chmod', ['500', ConfigManager.configDir]);
+      addTearDown(
+          () => Process.runSync('chmod', ['700', ConfigManager.configDir]));
+
+      await expectLater(ConfigManager.clearConfig(), throwsA(anything));
+
+      expect(File(ConfigManager.configPath).existsSync(), isTrue);
+    }, skip: Platform.isWindows ? 'POSIX permissions only' : false);
+
     test('does nothing when there is no file', () async {
       await ConfigManager.clearConfig();
 

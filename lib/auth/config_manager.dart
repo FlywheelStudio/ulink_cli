@@ -169,30 +169,29 @@ class ConfigManager {
   /// ignores it while that JWT exists and it would otherwise come back as a
   /// stale session. After an API-key login the MCP's own `auth_encrypted`
   /// session is kept. The file is deleted when nothing else is left in it.
+  ///
+  /// Throws when the file cannot be rewritten or deleted, so logout does not
+  /// report success while the tokens are still on disk.
   static Future<void> clearConfig() async {
-    try {
-      final isLink = FileSystemEntity.isLinkSync(configPath);
-      if (!isLink && !File(configPath).existsSync()) return;
+    final isLink = FileSystemEntity.isLinkSync(configPath);
+    if (!isLink && !File(configPath).existsSync()) return;
 
-      final existing = _readExistingJson();
-      final rest = <String, dynamic>{};
-      if (existing != null) {
-        final auth = existing['auth'];
-        final sharedJwt = auth is Map && auth['type'] == 'jwt';
-        existing.forEach((key, value) {
-          if (_cliOwnedKeys.contains(key)) return;
-          if (sharedJwt && key == mcpEncryptedAuthKey) return;
-          rest[key] = value;
-        });
-      }
+    final existing = _readExistingJson();
+    final rest = <String, dynamic>{};
+    if (existing != null) {
+      final auth = existing['auth'];
+      final sharedJwt = auth is Map && auth['type'] == 'jwt';
+      existing.forEach((key, value) {
+        if (_cliOwnedKeys.contains(key)) return;
+        if (sharedJwt && key == mcpEncryptedAuthKey) return;
+        rest[key] = value;
+      });
+    }
 
-      if (rest.isEmpty && !isLink) {
-        await File(configPath).delete();
-      } else {
-        await _writeAtomically(_resolveLinks(configPath), jsonEncode(rest));
-      }
-    } catch (e) {
-      // Ignore errors when clearing
+    if (rest.isEmpty && !isLink) {
+      await File(configPath).delete();
+    } else {
+      await _writeAtomically(_resolveLinks(configPath), jsonEncode(rest));
     }
   }
 
