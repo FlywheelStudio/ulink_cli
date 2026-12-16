@@ -101,22 +101,28 @@ class ConfigManager {
     final tmp = File(
       '$targetPath.$pid.${DateTime.now().microsecondsSinceEpoch}.${_tmpCounter++}.tmp',
     );
+    // Set once this call has created the temp file, so a failure never
+    // deletes a file it did not create; cleared once the rename consumed it.
+    var ownsTmp = false;
     try {
       // Create the temp file empty and restrict it to the owner (600) before
       // it holds any tokens.
       tmp.createSync(exclusive: true);
+      ownsTmp = true;
       _restrictPermissions(tmp.path);
       await tmp.writeAsString(content, flush: true);
       // File.rename replaces an existing target on every platform (on Windows
       // it uses MoveFileEx with MOVEFILE_REPLACE_EXISTING). There is no
       // delete-then-rename fallback: it could lose the config if the retry
-      // also failed.
+      // also failed. On failure the original file is untouched.
       await tmp.rename(targetPath);
-    } catch (e) {
-      try {
-        if (tmp.existsSync()) tmp.deleteSync();
-      } catch (_) {}
-      rethrow;
+      ownsTmp = false;
+    } finally {
+      if (ownsTmp) {
+        try {
+          tmp.deleteSync();
+        } catch (_) {}
+      }
     }
   }
 

@@ -253,6 +253,45 @@ void main() {
 
       expect(readSaved()['auth_encrypted'], 'mcp-session-blob');
     });
+
+    List<String> configDirNames() => Directory(ConfigManager.configDir)
+        .listSync()
+        .map((e) => e.uri.pathSegments.lastWhere((s) => s.isNotEmpty))
+        .toList()
+      ..sort();
+
+    test('failed save leaves the original and no temp file', () async {
+      // A directory at config.json makes the final rename fail after the
+      // temp file was written.
+      Directory(ConfigManager.configPath).createSync(recursive: true);
+      File('${ConfigManager.configPath}/keep').writeAsStringSync('x');
+
+      await expectLater(
+        ConfigManager.saveConfig(CliConfig(
+          auth: AuthConfig(type: AuthType.apiKey, apiKey: 'key-6'),
+        )),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(configDirNames(), ['config.json']);
+      expect(File('${ConfigManager.configPath}/keep').readAsStringSync(), 'x');
+    });
+
+    test('failed temp create leaves the original untouched', () async {
+      writeExisting(existingWithMcp);
+      final before = File(ConfigManager.configPath).readAsStringSync();
+      Process.runSync('chmod', ['500', ConfigManager.configDir]);
+      addTearDown(
+          () => Process.runSync('chmod', ['700', ConfigManager.configDir]));
+
+      await expectLater(
+        ConfigManager.saveConfig(CliConfig()),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(File(ConfigManager.configPath).readAsStringSync(), before);
+      expect(configDirNames(), ['config.json']);
+    }, skip: Platform.isWindows ? 'POSIX permissions only' : false);
   });
 
   group('isLoggedIn logic', () {
@@ -300,7 +339,8 @@ void main() {
       expect(simulateIsLoggedIn(config), isTrue);
     });
 
-    test('should not consider expired JWT without refresh token as logged in', () {
+    test('should not consider expired JWT without refresh token as logged in',
+        () {
       final config = CliConfig(
         auth: AuthConfig(
           type: AuthType.jwt,
@@ -338,7 +378,8 @@ void main() {
       expect(simulateIsLoggedIn(config), isFalse);
     });
 
-    test('should not consider null token JWT with refresh token as logged in', () {
+    test('should not consider null token JWT with refresh token as logged in',
+        () {
       final config = CliConfig(
         auth: AuthConfig(
           type: AuthType.jwt,
