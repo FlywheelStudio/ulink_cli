@@ -2,6 +2,12 @@
 
 All notable changes to the ULink CLI will be documented in this file.
 
+## [1.4.13] - 2026-12-16
+
+### Changed
+- The npm launcher (`@ulinkly/cli`) is now published by the release workflow
+  through npm trusted publishing, with provenance. No changes to the CLI.
+
 ## [1.4.12] - 2026-12-16
 
 ### Added
