@@ -179,7 +179,7 @@ jobs:
 
   # Publishes the npm launcher (@ulinkly/cli) after the GitHub release exists,
   # through npm trusted publishing (GitHub OIDC): no npm token or one-time
-  # code. npm checks the run comes from this repo and release.yml (configured
+  # code. npm checks the run comes from this repo and release.yaml (configured
   # on npmjs.com under the package's Settings > Trusted publishing).
   publish-npm:
     needs: release
