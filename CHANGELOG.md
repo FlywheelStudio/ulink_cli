@@ -2,6 +2,14 @@
 
 All notable changes to the ULink CLI will be documented in this file.
 
+## [1.4.12] - 2026-12-16
+
+### Added
+- **SDK-only API keys.** `ulink api-keys create --sdk-only` creates a key
+  marked for client SDK use only, for keys shipped inside apps. If the server
+  does not confirm the scope, the CLI warns that the key has full access.
+- `ulink api-keys list` shows each key's scope and when it was last used.
+
 ## [1.4.11] - 2026-12-16
 
 ### Fixed
