@@ -2,6 +2,19 @@
 
 All notable changes to the ULink CLI will be documented in this file.
 
+## [1.4.11] - 2026-12-16
+
+### Fixed
+- **Symlinked config is kept.** If `~/.ulink/config.json` (or `~/.ulink`
+  itself) is a symlink, saving writes to the real file instead of replacing
+  the link.
+- **`ulink logout` keeps other tools' data.** Logout removes only the CLI's
+  own entries. An MCP server session created separately stays signed in; a
+  session shared with the MCP server is removed as before.
+- **Logout reports failure.** If the config cannot be cleared, logout says so
+  and exits 1 instead of reporting success.
+- A failed save no longer leaves a temporary file behind.
+
 ## [1.4.10] - 2026-12-15
 
 ### Fixed
