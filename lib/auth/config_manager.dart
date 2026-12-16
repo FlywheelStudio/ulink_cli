@@ -152,12 +152,36 @@ class ConfigManager {
     }
   }
 
-  /// Clear configuration (logout)
+  /// Clear the CLI's configuration (logout).
+  ///
+  /// Removes the keys the CLI owns ([_cliOwnedKeys]) and keeps the rest, so
+  /// another tool's data in the shared file survives. When the CLI was signed
+  /// in with a JWT that the MCP server shares, removing `auth` signs the MCP
+  /// out too; any `auth_encrypted` is then dropped as well, because the MCP
+  /// ignores it while that JWT exists and it would otherwise come back as a
+  /// stale session. After an API-key login the MCP's own `auth_encrypted`
+  /// session is kept. The file is deleted when nothing else is left in it.
   static Future<void> clearConfig() async {
     try {
-      final file = File(configPath);
-      if (file.existsSync()) {
-        await file.delete();
+      final isLink = FileSystemEntity.isLinkSync(configPath);
+      if (!isLink && !File(configPath).existsSync()) return;
+
+      final existing = _readExistingJson();
+      final rest = <String, dynamic>{};
+      if (existing != null) {
+        final auth = existing['auth'];
+        final sharedJwt = auth is Map && auth['type'] == 'jwt';
+        existing.forEach((key, value) {
+          if (_cliOwnedKeys.contains(key)) return;
+          if (sharedJwt && key == mcpEncryptedAuthKey) return;
+          rest[key] = value;
+        });
+      }
+
+      if (rest.isEmpty && !isLink) {
+        await File(configPath).delete();
+      } else {
+        await _writeAtomically(_resolveLinks(configPath), jsonEncode(rest));
       }
     } catch (e) {
       // Ignore errors when clearing

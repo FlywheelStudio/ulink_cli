@@ -295,6 +295,15 @@ void main() {
         final saved = jsonDecode(File(targetPath).readAsStringSync()) as Map;
         expect(saved['projects'], isEmpty);
       });
+
+      test('logout keeps the link', () async {
+        await ConfigManager.clearConfig();
+
+        expect(FileSystemEntity.isLinkSync(ConfigManager.configPath), isTrue);
+        final saved = jsonDecode(File(targetPath).readAsStringSync()) as Map;
+        expect(saved.containsKey('auth'), isFalse);
+        expect(saved['someOtherTool'], {'x': 1});
+      });
     },
         skip:
             Platform.isWindows ? 'symlinks need privileges on Windows' : false);
@@ -331,6 +340,91 @@ void main() {
       expect(File(ConfigManager.configPath).readAsStringSync(), before);
       expect(configDirNames(), ['config.json']);
     }, skip: Platform.isWindows ? 'POSIX permissions only' : false);
+  });
+
+  group('clearConfig (logout)', () {
+    late Directory tmpDir;
+
+    setUp(() {
+      tmpDir = Directory.systemTemp.createTempSync('ulink_cfg_logout_');
+      ConfigManager.configDirOverride = '${tmpDir.path}/.ulink';
+      Directory(ConfigManager.configDir).createSync(recursive: true);
+    });
+
+    tearDown(() {
+      ConfigManager.configDirOverride = null;
+      if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+    });
+
+    void writeExisting(Object json) =>
+        File(ConfigManager.configPath).writeAsStringSync(jsonEncode(json));
+
+    Map<String, dynamic> readSaved() =>
+        jsonDecode(File(ConfigManager.configPath).readAsStringSync())
+            as Map<String, dynamic>;
+
+    test('after an API-key login keeps the MCP session and other keys',
+        () async {
+      writeExisting({
+        'auth': {'type': 'apiKey', 'apiKey': 'k'},
+        'projects': [
+          {'id': 'p1', 'slug': 's', 'name': 'n'}
+        ],
+        'supabaseUrl': 'https://x.supabase.co',
+        'supabaseAnonKey': 'anon',
+        'auth_encrypted': 'mcp-session-blob',
+        'someOtherTool': {'x': 1},
+      });
+
+      await ConfigManager.clearConfig();
+
+      expect(readSaved(), {
+        'auth_encrypted': 'mcp-session-blob',
+        'someOtherTool': {'x': 1},
+      });
+      expect(ConfigManager.loadConfig()!.auth, isNull);
+      expect(ConfigManager.isLoggedIn(), isFalse);
+    });
+
+    test('after a shared JWT login also drops a stale auth_encrypted',
+        () async {
+      writeExisting({
+        'auth': {'type': 'jwt', 'token': 't', 'refreshToken': 'r'},
+        'auth_encrypted': 'stale-blob',
+        'someOtherTool': {'x': 1},
+      });
+
+      await ConfigManager.clearConfig();
+
+      expect(readSaved(), {
+        'someOtherTool': {'x': 1},
+      });
+    });
+
+    test('deletes the file when only CLI keys were in it', () async {
+      writeExisting({
+        'auth': {'type': 'jwt', 'token': 't'},
+        'projects': [],
+      });
+
+      await ConfigManager.clearConfig();
+
+      expect(File(ConfigManager.configPath).existsSync(), isFalse);
+    });
+
+    test('deletes a corrupt file', () async {
+      File(ConfigManager.configPath).writeAsStringSync('{"auth": {trunc');
+
+      await ConfigManager.clearConfig();
+
+      expect(File(ConfigManager.configPath).existsSync(), isFalse);
+    });
+
+    test('does nothing when there is no file', () async {
+      await ConfigManager.clearConfig();
+
+      expect(File(ConfigManager.configPath).existsSync(), isFalse);
+    });
   });
 
   group('isLoggedIn logic', () {
