@@ -114,6 +114,7 @@ void main(List<String> args) async {
           'create',
           ArgParser()
             ..addOption('name', abbr: 'n', help: 'Name for the new key')
+            ..addFlag('sdk-only', negatable: false, help: 'Mark the key for client SDK use only (for keys shipped in apps)')
             ..addOption('project-id', help: 'Project id (defaults to the saved directory project)')
             ..addOption('path', abbr: 'p', defaultsTo: '.', help: 'Project directory')
             ..addOption('api-key', help: 'API key override (not usually needed)')
@@ -280,6 +281,7 @@ void main(List<String> args) async {
         projectId: sub['project-id'] as String?,
         projectPath: sub['path'] as String? ?? '.',
         name: sub.name == 'create' ? sub['name'] as String? : null,
+        sdkOnly: sub.name == 'create' && (sub['sdk-only'] as bool? ?? false),
         keyId: sub.name == 'revoke' ? keyId : null,
         apiKey: sub['api-key'] as String?,
         json: sub.name == 'revoke' ? false : (sub['json'] as bool? ?? false),

@@ -196,13 +196,17 @@ class ULinkApiClient {
 
   /// Create an API key for a project. The response includes the full key value
   /// exactly once — it cannot be retrieved again afterwards.
-  Future<Map<String, dynamic>> createApiKey(
-      String projectId, String name) async {
+  ///
+  /// [scopes] is sent only when given; without it the API creates a full key
+  /// (SDK and links). Servers that predate key scopes drop the field.
+  Future<Map<String, dynamic>> createApiKey(String projectId, String name,
+      {List<String>? scopes}) async {
     final url = Uri.parse(
         '$baseUrl/api-keys?projectId=${Uri.encodeQueryComponent(projectId)}');
     final headers = await _authHeaders(jwtOnlyAction: 'Creating an API key');
-    final response =
-        await _postWithRetry(url, headers, jsonEncode({'name': name}));
+    final body = <String, dynamic>{'name': name};
+    if (scopes != null) body['scopes'] = scopes;
+    final response = await _postWithRetry(url, headers, jsonEncode(body));
     _ensureApiKeyOk(response, 'create API key');
     final json = jsonDecode(response.body);
     if (json is Map && json['data'] is Map) {
