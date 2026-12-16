@@ -64,11 +64,17 @@ class ApiKeysCommand {
   /// login.
   final ULinkApiClient Function(String? apiKey) _clientFactory;
 
+  /// Prints a warning. Defaults to stderr; tests inject one to capture it.
+  final void Function(String message) _warn;
+
   ApiKeysCommand({
     required this.baseUrl,
     ULinkApiClient Function(String? apiKey)? clientFactory,
-  }) : _clientFactory = clientFactory ??
-            ((apiKey) => ULinkApiClient(baseUrl: baseUrl, apiKey: apiKey));
+    void Function(String message)? warn,
+  })  : _clientFactory = clientFactory ??
+            ((apiKey) => ULinkApiClient(baseUrl: baseUrl, apiKey: apiKey)),
+        _warn = warn ??
+            ((message) => stderr.writeln(ConsoleStyle.warning(message)));
 
   Future<ApiKeysRunResult> run(ApiKeysOptions o) async {
     if (o.help) {
@@ -148,10 +154,10 @@ class ApiKeysCommand {
     // scopes creates a full key and returns no `scopes`. Say so instead of
     // letting the user ship a key they think is SDK-only.
     if (o.sdkOnly && scopeLabel(created['scopes']) != 'SDK only') {
-      stderr.writeln(ConsoleStyle.warning(
+      _warn(
           'Warning: the server did not confirm an SDK-only key. It may not '
           'support key scopes yet and may have created a full key instead. '
-          'Revoke this key if you need an SDK-only key.'));
+          'Revoke this key if you need an SDK-only key.');
     }
 
     if (o.json) {

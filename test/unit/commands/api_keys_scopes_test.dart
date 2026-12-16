@@ -81,6 +81,61 @@ void main() {
           action: 'create', name: 'app', projectId: 'p1', sdkOnly: true)));
       expect(result.exitCode, 0);
     });
+
+    group('unconfirmed SDK-only warning', () {
+      late List<String> warnings;
+      late ApiKeysCommand warnCommand;
+
+      setUp(() {
+        warnings = [];
+        warnCommand = ApiKeysCommand(
+          baseUrl: _baseUrl,
+          clientFactory: (_) => ULinkApiClient(
+              baseUrl: _baseUrl,
+              jwtToken: 'jwt-token',
+              configLoader: () => null),
+          warn: warnings.add,
+        );
+      });
+
+      Future<void> create({required bool sdkOnly, bool json = false}) async {
+        final result = await withMock(() => warnCommand.run(ApiKeysOptions(
+            action: 'create',
+            name: 'app',
+            projectId: 'p1',
+            sdkOnly: sdkOnly,
+            json: json)));
+        expect(result.exitCode, 0);
+      }
+
+      test('warns when the response has no scopes', () async {
+        await create(sdkOnly: true);
+        expect(warnings, hasLength(1));
+        expect(warnings.single, contains('did not confirm an SDK-only key'));
+      });
+
+      test('warns when the response is a full key', () async {
+        createResponse['scopes'] = ['sdk', 'links'];
+        await create(sdkOnly: true);
+        expect(warnings, hasLength(1));
+      });
+
+      test('does not warn when the server confirms ["sdk"]', () async {
+        createResponse['scopes'] = ['sdk'];
+        await create(sdkOnly: true);
+        expect(warnings, isEmpty);
+      });
+
+      test('does not warn without --sdk-only', () async {
+        await create(sdkOnly: false);
+        expect(warnings, isEmpty);
+      });
+
+      test('warns in --json mode too', () async {
+        await create(sdkOnly: true, json: true);
+        expect(warnings, hasLength(1));
+      });
+    });
   });
 
   group('ApiKeysCommand.scopeLabel', () {
