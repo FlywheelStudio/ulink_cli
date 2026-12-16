@@ -22,6 +22,10 @@ class ApiKeysOptions {
   /// Key name (create only).
   final String? name;
 
+  /// Create a key limited to the client SDK (create only). When false no
+  /// scopes are sent and the API creates a full key.
+  final bool sdkOnly;
+
   /// Key id to revoke (revoke only).
   final String? keyId;
 
@@ -39,6 +43,7 @@ class ApiKeysOptions {
     this.projectId,
     this.projectPath = '.',
     this.name,
+    this.sdkOnly = false,
     this.keyId,
     this.apiKey,
     this.json = false,
@@ -55,7 +60,15 @@ class ApiKeysRunResult {
 class ApiKeysCommand {
   final String baseUrl;
 
-  ApiKeysCommand({required this.baseUrl});
+  /// Builds the API client. Tests inject one; the default reads the saved
+  /// login.
+  final ULinkApiClient Function(String? apiKey) _clientFactory;
+
+  ApiKeysCommand({
+    required this.baseUrl,
+    ULinkApiClient Function(String? apiKey)? clientFactory,
+  }) : _clientFactory = clientFactory ??
+            ((apiKey) => ULinkApiClient(baseUrl: baseUrl, apiKey: apiKey));
 
   Future<ApiKeysRunResult> run(ApiKeysOptions o) async {
     if (o.help) {
@@ -63,7 +76,7 @@ class ApiKeysCommand {
       return ApiKeysRunResult(0);
     }
 
-    final client = ULinkApiClient(baseUrl: baseUrl, apiKey: o.apiKey);
+    final client = _clientFactory(o.apiKey);
 
     try {
       switch (o.action) {
@@ -83,7 +96,8 @@ class ApiKeysCommand {
     }
   }
 
-  Future<ApiKeysRunResult> _list(ULinkApiClient client, ApiKeysOptions o) async {
+  Future<ApiKeysRunResult> _list(
+      ULinkApiClient client, ApiKeysOptions o) async {
     final projectId = await _resolveProjectId(client, o);
     if (projectId == null) return ApiKeysRunResult(2);
 
@@ -104,13 +118,10 @@ class ApiKeysCommand {
     stdout.writeln(ConsoleStyle.dim('─' * 50));
     for (final k in keys) {
       final name = _field(k, const ['name', 'label']) ?? '(unnamed)';
-      final prefix = _field(k, const ['prefix', 'keyPrefix', 'masked', 'preview']);
-      final id = _field(k, const ['id', 'keyId', 'uuid']);
-      final created = _field(k, const ['createdAt', 'created_at', 'createdOn']);
       stdout.writeln(ConsoleStyle.bold('  $name'));
-      if (prefix != null) stdout.writeln(ConsoleStyle.dim('    key:     $prefix…'));
-      if (id != null) stdout.writeln(ConsoleStyle.dim('    id:      $id'));
-      if (created != null) stdout.writeln(ConsoleStyle.dim('    created: $created'));
+      for (final line in keyDetailLines(k)) {
+        stdout.writeln(ConsoleStyle.dim('    $line'));
+      }
     }
     stdout.writeln(ConsoleStyle.dim('─' * 50));
     stdout.writeln(ConsoleStyle.dim(
@@ -130,7 +141,18 @@ class ApiKeysCommand {
     final projectId = await _resolveProjectId(client, o);
     if (projectId == null) return ApiKeysRunResult(2);
 
-    final created = await client.createApiKey(projectId, name);
+    final created = await client.createApiKey(projectId, name,
+        scopes: o.sdkOnly ? const ['sdk'] : null);
+
+    // The API drops body fields it does not know, so a server without key
+    // scopes creates a full key and returns no `scopes`. Say so instead of
+    // letting the user ship a key they think is SDK-only.
+    if (o.sdkOnly && scopeLabel(created['scopes']) != 'SDK only') {
+      stderr.writeln(ConsoleStyle.warning(
+          'Warning: the server did not confirm an SDK-only key. It may not '
+          'support key scopes yet and may have created a full key instead. '
+          'Revoke this key if you need an SDK-only key.'));
+    }
 
     if (o.json) {
       stdout.writeln(const JsonEncoder.withIndent('  ').convert(created));
@@ -149,6 +171,8 @@ class ApiKeysCommand {
     ]);
 
     stdout.writeln(ConsoleStyle.success('✓ Created API key "$name"'));
+    final scope = scopeLabel(created['scopes']);
+    if (scope != null) stdout.writeln(ConsoleStyle.dim('  scope: $scope'));
     stdout.writeln('');
     if (secret != null) {
       stdout.writeln(ConsoleStyle.warningBold(
@@ -213,8 +237,44 @@ class ApiKeysCommand {
     return null;
   }
 
+  /// Detail lines for one key in `list` output (without the name line).
+  ///
+  /// `scopes` and `lastUsedAt` were added to the API later. When a field is
+  /// missing (older server) its line is left out; a null `lastUsedAt` prints
+  /// "-" because usage tracking started after some keys were last used.
+  static List<String> keyDetailLines(Map<String, dynamic> k) {
+    final lines = <String>[];
+    final prefix =
+        _field(k, const ['prefix', 'keyPrefix', 'masked', 'preview']);
+    final id = _field(k, const ['id', 'keyId', 'uuid']);
+    final created = _field(k, const ['createdAt', 'created_at', 'createdOn']);
+    final scope = scopeLabel(k['scopes']);
+    if (prefix != null) lines.add('key:       $prefix…');
+    if (id != null) lines.add('id:        $id');
+    if (scope != null) lines.add('scope:     $scope');
+    if (created != null) lines.add('created:   $created');
+    if (k.containsKey('lastUsedAt')) {
+      lines.add('last used: ${_field(k, const ['lastUsedAt']) ?? '-'}');
+    }
+    return lines;
+  }
+
+  /// Human label for a key's `scopes`, or null when the field is missing or
+  /// not a list. Unknown scope values are shown as they are.
+  static String? scopeLabel(Object? scopes) {
+    if (scopes is! List) return null;
+    final set = scopes.map((e) => e.toString()).toSet();
+    if (set.length == 2 && set.containsAll(const ['sdk', 'links'])) {
+      return 'Full (SDK and links)';
+    }
+    if (set.length == 1 && set.first == 'sdk') return 'SDK only';
+    if (set.length == 1 && set.first == 'links') return 'Links only';
+    if (set.isEmpty) return '-';
+    return scopes.join(', ');
+  }
+
   /// First present, non-empty value among [keys] in [map], as a string.
-  String? _field(Map<String, dynamic> map, List<String> keys) {
+  static String? _field(Map<String, dynamic> map, List<String> keys) {
     for (final k in keys) {
       final v = map[k];
       if (v != null && v.toString().isNotEmpty) return v.toString();
@@ -225,11 +285,20 @@ class ApiKeysCommand {
   void _printUsage() {
     stdout.writeln('Manage a project\'s Ulinkly client SDK API keys.\n');
     stdout.writeln('Usage:');
-    stdout.writeln('  ulink api-keys list    [--project-id <id>] [-p <dir>] [--json]');
-    stdout.writeln('  ulink api-keys create  --name "<name>" [--project-id <id>] [-p <dir>] [--json]');
-    stdout.writeln('  ulink api-keys revoke  <keyId> [--project-id <id>] [-p <dir>]\n');
+    stdout.writeln(
+        '  ulink api-keys list    [--project-id <id>] [-p <dir>] [--json]');
+    stdout.writeln(
+        '  ulink api-keys create  --name "<name>" [--sdk-only] [--project-id <id>] [-p <dir>] [--json]');
+    stdout.writeln(
+        '  ulink api-keys revoke  <keyId> [--project-id <id>] [-p <dir>]\n');
     stdout.writeln('Notes:');
     stdout.writeln('  - Requires a signed-in user: run "ulink login" first.');
     stdout.writeln('  - The full key value is shown only once, when created.');
+    stdout.writeln(
+        '  - By default a key can use the client SDK and manage links. Pass');
+    stdout.writeln(
+        '    --sdk-only for a key you ship inside an app. Scopes cannot be');
+    stdout
+        .writeln('    changed later: create a new key and revoke the old one.');
   }
 }

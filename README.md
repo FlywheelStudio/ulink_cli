@@ -146,9 +146,16 @@ ulink api-keys list
 # Create a key — the full value is printed once and cannot be retrieved again
 ulink api-keys create --name "Production"
 
+# Create a key limited to the client SDK, for a key you ship inside an app
+ulink api-keys create --name "iOS app" --sdk-only
+
 # Revoke a key by id
 ulink api-keys revoke <keyId>
 ```
+
+Without `--sdk-only` a key can use the client SDK and manage links. Scopes
+cannot be changed after creation; create a new key and revoke the old one.
+`list` shows each key's scope and when it was last used (`-` when unknown).
 
 Add `--json` to `list`/`create` for machine-readable output.
 
